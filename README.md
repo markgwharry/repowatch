@@ -14,7 +14,7 @@ Point repowatch at your code folder. It finds every repo, then shows one row per
 It's built for people who keep the same code in more than one place, for example GitHub plus a work or home Gitea, or one machine at work and another at home. It answers three questions:
 
 1. **Where does everything stand?** A matrix of every repo against every remote.
-2. **Can it level them for me, safely?** `sync` fast-forwards your secondary remote and your local checkout to match the primary, in both directions. It never force-pushes or merges.
+2. **Can it level them for me, safely?** `sync` fast-forwards your secondary remotes and your local checkout to match the primary, in both directions, and `push` sends your own commits to all of them at once. Neither ever force-pushes or merges.
 3. **What's all this branch clutter?** `prune` deletes branches whose work is already in `main`, including squash-merged ones, and explains every branch it keeps.
 
 ## Install
@@ -71,7 +71,7 @@ Each remote cell shows that remote's tip of your current branch, and how your lo
 
 **Local** shows HEAD plus `+` staged, `~` modified, `?` untracked, `!` conflicts and `$` stashes, or `✓` when clean.
 
-**Columns are labelled by host, not remote name.** `origin → github.com` and `upstream → github.com` both appear under `github`. Map your own hosts in the config.
+**Columns are labelled by host, not remote name.** `origin → github.com` and `upstream → github.com` both appear under `github`. Map your own hosts in the config. If a remote's URL uses a `url.<base>.insteadOf` alias, the host git really connects to is used.
 
 ### TUI keys
 
@@ -80,6 +80,7 @@ Each remote cell shows that remote's tip of your current branch, and how your lo
 | `r` | Rescan (local only, fast) |
 | `f` / `F` | Fetch the selected repo / all repos |
 | `s` / `S` | Sync the selected repo / all repos: shows the plan first, `y` applies it |
+| `p` / `P` | Push the selected repo / all repos to every remote: plan first, `y` applies it |
 | `a` | Add a remote (pre-filled from a template) |
 | `o` | Open the folder |
 | `d` | Show only repos that need attention |
@@ -87,7 +88,7 @@ Each remote cell shows that remote's tip of your current branch, and how your lo
 
 ## Sync
 
-Keeps a **secondary** remote (e.g. Gitea) and your local checkout level with a **primary** remote (e.g. GitHub).
+Keeps your **secondary** remotes (e.g. Gitea, a backup) and your local checkout level with a **primary** remote (e.g. GitHub). The primary is the first remote whose label is in `primary_labels`; the secondaries are all remotes whose label is in `mirror_labels`. Any other remote is shown in the matrix but never written to.
 
 ```bash
 repowatch sync                      # dry run: the plan, nothing changed
@@ -101,12 +102,13 @@ Everything is **fast-forward only**:
 |---|---|
 | Primary ahead of secondary | Pushes primary's tip to secondary |
 | Branch only on primary | Creates it on secondary |
-| Secondary ahead of primary | Pushes secondary's tip to primary, so work done on the secondary flows up |
+| Secondary ahead of primary | Pushes secondary's tip to primary, so work done on the secondary flows up. The other secondaries follow in the same run |
+| Two secondaries ahead of primary with different commits | Flags it and touches neither |
 | Primary and secondary diverged | Flags it and touches nothing |
-| Branch only on secondary | Flags it: could be new there, or deleted on primary |
+| Branch only on secondaries | Flags it: could be new there, or deleted on primary |
 | Local checkout behind and clean | Fast-forwards it |
 | Local dirty, detached or diverged | Leaves it alone and flags it |
-| Local has unpushed commits | Flags it. Pushing your own work stays your decision |
+| Local has unpushed commits | Flags it. `repowatch push` sends them, when you ask |
 
 By default only `main`/`master` are synced and `dependabot/*` is skipped. Change `sync_branches` and `sync_exclude` (glob lists) in the config.
 
@@ -121,6 +123,28 @@ repowatch schedule --remove
 ```
 
 Output goes to `sync.log` in the config folder and rotates at 1 MB. On macOS and Linux, `schedule` prints a crontab line for you to add.
+
+## Push
+
+Sends the current branch's commits to the primary remote and then to every secondary, so one command replaces a `git push` per remote.
+
+```bash
+repowatch push                      # dry run: the plan, nothing changed
+repowatch push --apply
+repowatch push --apply --repo my-service
+repowatch push --apply --remote gitea    # only this remote (name or column label)
+```
+
+| Situation | What push does |
+|---|---|
+| Remote behind local | Pushes local's tip to it |
+| Branch not on the remote yet | Creates it there. On the primary, the branch starts tracking it |
+| Remote ahead of local | Flags it: run `sync` first |
+| Remote and local diverged | Flags it and touches nothing |
+| Primary refuses, is unreachable or isn't level with local | Leaves the secondaries alone too, so they never end up ahead of the primary |
+| Detached HEAD | Skips the repo |
+
+Only the branch you have checked out is pushed, whatever `sync_branches` says. A remote that is neither primary nor secondary is pushed to only when you name it with `--remote`. Scheduled runs never push your work: `schedule` runs `sync` only.
 
 ## Prune
 
@@ -157,7 +181,8 @@ refresh_seconds = 30                 # TUI local auto-refresh; 0 = off
 fetch_timeout = 25                   # seconds, per remote
 column_order = ["github", "gitea"]
 primary_labels = ["github"]          # sync's source of truth; prune's target
-mirror_labels = ["gitea"]            # kept level by sync; lag shown as "mirror lag"
+mirror_labels = ["gitea"]            # secondaries, as many as you like: kept level by sync,
+                                     # pushed to by push; lag shown as "mirror lag"
 sync_branches = ["main", "master"]
 sync_exclude = ["dependabot/*"]
 prune_keep = ["main", "master", "develop", "release/*"]
@@ -175,7 +200,7 @@ Use `repowatch --config other.toml …` to point at a different file.
 
 ## How it behaves
 
-- **Remote columns are only as fresh as your last fetch.** `r` and the auto-refresh are local-only; `f`, `F`, `--fetch`, `sync` and `prune` go to the network.
+- **Remote columns are only as fresh as your last fetch.** `r` and the auto-refresh are local-only; `f`, `F`, `--fetch`, `sync`, `push` and `prune` go to the network.
 - **It never prompts.** Terminal prompts, credential-manager pop-ups and interactive SSH are disabled. A remote that needs input shows `✗` and the reason, rather than hanging. Cached credentials (credential managers, keychain, ssh-agent) work normally.
 - **Each remote is fetched separately, with a timeout**, so an unreachable Gitea doesn't hold up GitHub.
 - **Discovery stops at the first `.git`.** It doesn't descend into repos, and it skips `node_modules`, `.venv`, `build` and similar.

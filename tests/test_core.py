@@ -85,6 +85,24 @@ def test_labels_use_host_not_remote_name(world, cfg):
     assert {r.name: r.label for r in s["core-lib"].remotes} == {"origin": "github", "gitea": "gitea"}
 
 
+def test_label_follows_an_insteadof_alias(world, cfg):
+    # The remote is written with an alias host nobody mapped; git rewrites it to a mapped one.
+    repo = world.code / "core-lib"
+    world.git(repo, "config", "url.https://gitea.example/acme/.insteadOf", "git@work-alias:acme/")
+    world.git(repo, "remote", "add", "work", "git@work-alias:acme/core-lib.git")
+    work = next(r for r in core.repo_status(repo, world.code, cfg).remotes if r.name == "work")
+    assert work.label == "gitea:work" and work.mirror
+    assert work.url == "git@work-alias:acme/core-lib.git"     # shown as the user wrote it
+
+
+def test_primary_and_secondaries(world, cfg3):
+    repo = world.code / "core-lib"
+    world.add_backup(repo, "core-lib")
+    st = core.repo_status(repo, world.code, cfg3)
+    assert st.primary(cfg3).name == "origin"
+    assert [r.name for r in st.secondaries(cfg3)] == ["gitea", "backup"]
+
+
 def test_unfetched_status_does_not_touch_network(world, cfg):
     s = _by_name(world, cfg, fetch=False)
     assert s["firmware"].remote("gitea").state != "unreachable"   # no fetch, so no fetch error
