@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
 ### Added
 - `push`: sends the current branch to the primary remote and then to every secondary, fast-forward only. A dry run unless `--apply`; `--remote NAME` narrows it to named remotes (and is the only way to push to a remote that is neither primary nor secondary). If the primary refuses the push or isn't level with local, the secondaries are left alone. A branch new to the primary starts tracking it.
 - TUI `p` / `P` keys: push the selected repo / all repos, with the same plan-then-apply dialog as sync.
@@ -56,5 +58,6 @@ First public release.
 - Matrix of every repo under a folder against every remote, labelled by host.
 - Textual TUI with fetch, add-remote, open-folder and attention filter; `status` with `--json` and `--attention`.
 
-[Unreleased]: https://github.com/markgwharry/repowatch/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/markgwharry/repowatch/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/markgwharry/repowatch/releases/tag/v0.5.0
 [0.4.0]: https://github.com/markgwharry/repowatch/releases/tag/v0.4.0
