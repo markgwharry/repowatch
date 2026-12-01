@@ -3,7 +3,10 @@
     repowatch [ROOT]                 interactive matrix (default)
     repowatch status [ROOT] [--fetch] [--json] [--attention]
     repowatch sync [ROOT] [--apply] [--repo NAME ...]
-                                     level Gitea and local with GitHub (fast-forward only)
+                                     level every secondary remote and local with the primary
+                                     (fast-forward only)
+    repowatch push [ROOT] [--apply] [--repo NAME ...] [--remote NAME ...]
+                                     push the current branch to the primary and every secondary
     repowatch prune [ROOT] [--apply] [--include-unmerged DAYS]
                                      delete merged / squash-merged branches on GitHub
     repowatch schedule [--every MIN] [--remove]
@@ -22,7 +25,7 @@ from pathlib import Path
 from . import __version__, core
 from .config import config_dir, config_path, load_config, write_example_config
 
-COMMANDS = {"tui", "status", "sync", "prune", "schedule", "init"}
+COMMANDS = {"tui", "status", "sync", "push", "prune", "schedule", "init"}
 
 
 def _root(arg: str | None, cfg) -> Path:
@@ -64,17 +67,30 @@ def cmd_status(args, cfg) -> int:
 
 
 def cmd_sync(args, cfg) -> int:
+    from .sync import sync_all
+
+    root = _root(args.root, cfg)
+    results = sync_all(str(root), cfg, apply=args.apply, names=args.repo)
+    return _report("sync", root, results, args)
+
+
+def cmd_push(args, cfg) -> int:
+    from .sync import push_all
+
+    root = _root(args.root, cfg)
+    results = push_all(str(root), cfg, apply=args.apply, names=args.repo, remotes=args.remote)
+    return _report("push", root, results, args)
+
+
+def _report(what: str, root: Path, results: list, args) -> int:
+    """Print (or log) one block per repo for `sync` and `push`; exit 1 if anything needs a human."""
     import datetime
 
     from rich.console import Console
 
     from .render import sync_text
-    from .sync import sync_all
 
-    root = _root(args.root, cfg)
-    results = sync_all(str(root), cfg, apply=args.apply, names=args.repo)
-
-    log_path = Path(args.log) if args.log else (config_dir() / "sync.log" if sys.stdout is None else None)
+    log_path = Path(args.log) if args.log else (config_dir() / f"{what}.log" if sys.stdout is None else None)
     if log_path:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         if log_path.exists() and log_path.stat().st_size > 1_000_000:
@@ -85,7 +101,7 @@ def cmd_sync(args, cfg) -> int:
         con = Console(highlight=False)
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     mode = "applied" if args.apply else "dry run — nothing changed, add --apply to do it"
-    con.print(f"[bold]repowatch sync[/]  {root}  ·  {stamp}  ·  {mode}")
+    con.print(f"[bold]repowatch {what}[/]  {root}  ·  {stamp}  ·  {mode}")
     shown = 0
     for r in results:
         if args.quiet and not r.steps and not r.skipped:
@@ -229,13 +245,24 @@ def main(argv: list[str] | None = None) -> int:
     ps.add_argument("--attention", action="store_true", help="only repos that need something (exit 1 if any)")
     ps.add_argument("--depth", type=int)
 
-    py = sub.add_parser("sync", help="level Gitea and local with GitHub (fast-forward only)")
+    py = sub.add_parser("sync", help="level every secondary remote and local with the primary (fast-forward only)")
     py.add_argument("root", nargs="?")
     py.add_argument("--apply", action="store_true", help="actually push / fast-forward (default is a dry run)")
     py.add_argument("--repo", action="append", help="only this repo (repeatable)")
     py.add_argument("--quiet", action="store_true", help="hide repos with nothing to do")
     py.add_argument("--log", help="append output to this file instead of the screen")
     py.add_argument("--depth", type=int)
+
+    pu = sub.add_parser("push", help="push the current branch to every remote (fast-forward only)")
+    pu.add_argument("root", nargs="?")
+    pu.add_argument("--apply", action="store_true", help="actually push (default is a dry run)")
+    pu.add_argument("--repo", action="append", help="only this repo (repeatable)")
+    pu.add_argument("--remote", action="append", metavar="NAME",
+                    help="only this remote, by name or column label (repeatable); "
+                         "default is the primary and every secondary")
+    pu.add_argument("--quiet", action="store_true", help="hide repos with nothing to do")
+    pu.add_argument("--log", help="append output to this file instead of the screen")
+    pu.add_argument("--depth", type=int)
 
     pp = sub.add_parser("prune", help="delete merged / squash-merged branches on GitHub")
     pp.add_argument("root", nargs="?")
@@ -270,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_status(args, cfg)
     if args.cmd == "sync":
         return cmd_sync(args, cfg)
+    if args.cmd == "push":
+        return cmd_push(args, cfg)
     if args.cmd == "prune":
         return cmd_prune(args, cfg)
     if args.cmd == "schedule":

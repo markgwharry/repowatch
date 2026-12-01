@@ -52,6 +52,17 @@ def test_sync_dry_run_exit_code(world):
     assert main(["sync", str(world.code)]) == 1      # some repos need a human -> 1
 
 
+def test_push_is_a_dry_run_without_apply(world, capsys):
+    before = world.bare_tip("github", "cli-tool")
+    assert main(["push", str(world.code), "--repo", "cli-tool"]) == 0
+    out = capsys.readouterr().out
+    assert "repowatch push" in out and "dry run" in out and "from local" in out
+    assert world.bare_tip("github", "cli-tool") == before
+
+    assert main(["push", str(world.code), "--repo", "cli-tool", "--apply"]) == 0
+    assert world.bare_tip("github", "cli-tool") == world.git(world.code / "cli-tool", "rev-parse", "HEAD")
+
+
 def test_sync_log_file(world, tmp_path):
     log = tmp_path / "sync.log"
     main(["sync", str(world.code), "--quiet", "--log", str(log)])

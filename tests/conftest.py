@@ -22,6 +22,7 @@ import pytest
 
 GH = "https://github.com/acme/"
 GT = "https://gitea.example/acme/"
+BK = "https://backup.example/acme/"      # a third host, for repos with more than two remotes
 
 _IDENTITY = {
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
@@ -45,9 +46,11 @@ def rmtree(path: Path) -> None:
 def _gitconfig(root: Path) -> str:
     gh = (root / "remotes" / "github" / "acme").as_uri() + "/"
     gt = (root / "remotes" / "gitea" / "acme").as_uri() + "/"
+    bk = (root / "remotes" / "backup" / "acme").as_uri() + "/"
     return (
         f'[url "{gh}"]\n\tinsteadOf = {GH}\n'
         f'[url "{gt}"]\n\tinsteadOf = {GT}\n'
+        f'[url "{bk}"]\n\tinsteadOf = {BK}\n'
         "[init]\n\tdefaultBranch = main\n"
         "[core]\n\tautocrlf = false\n"
         "[advice]\n\tdetachedHead = false\n"
@@ -100,6 +103,17 @@ class World:
         self.git(dest, "push", "-q", "gitea", "main")
         self.git(dest, "fetch", "-q", "--all")
         return dest
+
+    def bare_tip(self, host: str, name: str, branch: str = "main") -> str:
+        return self.git(self.root / "remotes" / host / "acme" / f"{name}.git", "rev-parse", branch)
+
+    def add_backup(self, repo: Path, name: str, at: str | None = "origin/main") -> None:
+        """Give a repo a third remote, `backup`, holding `at` as its main (or nothing)."""
+        self.bare("backup", name)
+        self.git(repo, "remote", "add", "backup", f"{BK}{name}.git")
+        if at:
+            self.git(repo, "push", "-q", "backup", f"{at}:refs/heads/main")
+        self.git(repo, "fetch", "-q", "backup")
 
     def commit(self, repo: Path, msg: str, fname: str = "f.txt") -> str:
         with open(repo / fname, "a", encoding="utf-8") as fh:
@@ -208,4 +222,12 @@ def cfg():
 
     c = Config(refresh_seconds=0, fetch_timeout=20)
     c.hosts["gitea.example"] = "gitea"
+    c.hosts["backup.example"] = "backup"
     return c
+
+
+@pytest.fixture
+def cfg3(cfg):
+    """Config for repos with two secondaries: gitea and backup."""
+    cfg.mirror_labels = ["gitea", "backup"]
+    return cfg

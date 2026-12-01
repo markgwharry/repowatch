@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `push`: sends the current branch to the primary remote and then to every secondary, fast-forward only. A dry run unless `--apply`; `--remote NAME` narrows it to named remotes (and is the only way to push to a remote that is neither primary nor secondary). If the primary refuses the push or isn't level with local, the secondaries are left alone. A branch new to the primary starts tracking it.
+- TUI `p` / `P` keys: push the selected repo / all repos, with the same plan-then-apply dialog as sync.
+
+### Changed
+- `sync` now levels any number of secondary remotes in one run. When a secondary is ahead of the primary, the primary is fast-forwarded and the other secondaries follow straight away, rather than on the next run. Two secondaries that are ahead with different commits are flagged and left alone.
+- When a secondary is ahead and the primary refuses the push, that secondary is no longer also reported as a separate flag.
+
+### Fixed
+- A remote whose URL uses a `url.<base>.insteadOf` alias (e.g. `git@work:team/repo.git`) is now labelled by the host git really connects to, so it lands in the right column and `sync` treats it as a secondary. Previously it was labelled by its remote name, shown as "remotes differ" and skipped by `sync`.
+
 ## [0.4.0] - 2026-10-20
 
 First public release.

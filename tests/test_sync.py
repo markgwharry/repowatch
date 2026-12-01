@@ -46,6 +46,46 @@ def test_refuses_what_it_should(world, cfg):
     assert any("diverged from github" in t for t in _texts(r["work/analysis"]))  # dirty + diverged local
 
 
+def test_three_remotes_are_levelled_in_one_run(world, cfg3):
+    # sim: gitea is one ahead of github; backup starts level with github.
+    world.add_backup(world.code / "work" / "sim", "sim")
+    # ticker: github is one ahead of gitea; backup has no branches at all.
+    world.add_backup(world.code / "ticker", "ticker", at=None)
+
+    r = _results(world, cfg3, apply=True)
+    assert not [s for res in r.values() for s in res.failed]
+    sim = _texts(r["work/sim"])
+    assert any("github +1 from gitea" in t for t in sim)
+    assert any("backup +1 from github" in t for t in sim)     # follows in the same run
+    assert any("main: create on backup" in t for t in _texts(r["ticker"]))
+
+    for name in ("sim", "ticker"):
+        tips = {world.bare_tip(host, name) for host in ("github", "gitea", "backup")}
+        assert len(tips) == 1
+
+    again = _results(world, cfg3, apply=True)
+    assert sum(len(res.actions) for res in again.values()) == 0
+
+
+def test_a_remote_that_is_not_a_secondary_is_left_alone(world, cfg):
+    world.add_backup(world.code / "ticker", "ticker", at=None)   # "backup" isn't in mirror_labels
+    r = _results(world, cfg, apply=True)
+    assert not any("backup" in t for t in _texts(r["ticker"]))
+
+
+def test_secondaries_ahead_with_different_commits_are_refused(world, cfg3):
+    repo = world.code / "core-lib"
+    world.add_backup(repo, "core-lib")
+    world.commit_elsewhere("https://gitea.example/acme/core-lib.git", "on-gitea")
+    world.commit_elsewhere("https://backup.example/acme/core-lib.git", "on-backup")
+    before = world.bare_tip("github", "core-lib")
+
+    r = _results(world, cfg3, apply=True)
+    assert any("different commits" in t and "resolve by hand" in t for t in _texts(r["core-lib"]))
+    assert not r["core-lib"].actions
+    assert world.bare_tip("github", "core-lib") == before
+
+
 def test_branch_filter_defaults_skip_feature_branches(world, cfg):
     r = _results(world, cfg)
     assert not any("feature/kpi" in t for t in _texts(r["work/dashboard"]))
