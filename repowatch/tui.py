@@ -84,13 +84,13 @@ class SyncScreen(ModalScreen[bool]):
     """
     BINDINGS = [Binding("escape", "cancel", "Cancel"), Binding("y", "apply", "Apply")]
 
-    def __init__(self, plan: Text, can_apply: bool) -> None:
+    def __init__(self, plan: Text, can_apply: bool, what: str = "Sync") -> None:
         super().__init__()
-        self.plan, self.can_apply = plan, can_apply
+        self.plan, self.can_apply, self.what = plan, can_apply, what
 
     def compose(self) -> ComposeResult:
         with Vertical(id="sdialog"):
-            yield Label("[b]Sync plan[/b] — fast-forward only, nothing is force-pushed")
+            yield Label(f"[b]{self.what} plan[/b] — fast-forward only, nothing is force-pushed")
             with VerticalScroll(id="splan"):
                 yield Static(self.plan)
             with Horizontal(id="sbuttons"):
@@ -122,6 +122,8 @@ class RepoWatch(App):
         Binding("F", "fetch_all", "Fetch all"),
         Binding("s", "sync_one", "Sync"),
         Binding("S", "sync_all", "Sync all"),
+        Binding("p", "push_one", "Push"),
+        Binding("P", "push_all", "Push all"),
         Binding("a", "add_remote", "Add remote"),
         Binding("o", "open_folder", "Open folder"),
         Binding("d", "toggle_dirty", "Only attention"),
@@ -312,13 +314,25 @@ class RepoWatch(App):
             self._mark_busy(list(self.order))
             self._sync_plan(list(self.order))
 
+    def action_push_one(self) -> None:
+        p = self._selected_path()
+        if p:
+            self._mark_busy([p])
+            self._sync_plan([p], push=True)
+
+    def action_push_all(self) -> None:
+        if self.order:
+            self._mark_busy(list(self.order))
+            self._sync_plan(list(self.order), push=True)
+
     @work(thread=True, exclusive=True, group="sync")
-    def _sync_plan(self, paths: list[str]) -> None:
+    def _sync_plan(self, paths: list[str], push: bool = False) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
         root = str(self.root)
+        plan = syncmod.plan_push if push else syncmod.plan_and_run
         with ThreadPoolExecutor(max_workers=6) as pool:
-            results = list(pool.map(lambda p: syncmod.plan_and_run(p, root, self.cfg, apply=False), paths))
+            results = list(pool.map(lambda p: plan(p, root, self.cfg, apply=False), paths))
         # fetch happened as part of planning: refresh rows now
         for p in paths:
             self._refresh_one(p)
@@ -328,26 +342,30 @@ class RepoWatch(App):
                 continue
             text.append_text(sync_text(r, applied=False))
         if not text.plain:
-            text = Text("Everything is in step.", style="green")
+            text = Text("Nothing to push." if push else "Everything is in step.", style="green")
         can_apply = any(r.actions for r in results)
         to_apply = [r.path for r in results if r.actions]
 
         def done(ok: bool | None) -> None:
             if ok:
                 self._mark_busy(to_apply)
-                self._sync_apply(to_apply)
+                self._sync_apply(to_apply, push)
 
-        self.call_from_thread(self.push_screen, SyncScreen(text, can_apply), done)
+        self.call_from_thread(self.push_screen, SyncScreen(text, can_apply, "Push" if push else "Sync"), done)
 
     @work(thread=True, group="sync")
-    def _sync_apply(self, paths: list[str]) -> None:
+    def _sync_apply(self, paths: list[str], push: bool = False) -> None:
         root = str(self.root)
+        plan = syncmod.plan_push if push else syncmod.plan_and_run
         failed = 0
         for p in paths:
-            r = syncmod.plan_and_run(p, root, self.cfg, apply=True, fetch=False)
+            r = plan(p, root, self.cfg, apply=True, fetch=False)
             failed += len(r.failed)
             self._refresh_one(p)
-        msg = f"Synced {len(paths)} repo(s)" + (f", {failed} step(s) failed — run sync again to see why" if failed else "")
+        verb, again = ("Pushed", "push") if push else ("Synced", "sync")
+        msg = f"{verb} {len(paths)} repo(s)"
+        if failed:
+            msg += f", {failed} step(s) failed — run {again} again to see why"
         self.call_from_thread(self.notify, msg, severity="error" if failed else "information", timeout=5)
 
     def action_toggle_dirty(self) -> None:

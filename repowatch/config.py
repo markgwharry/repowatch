@@ -37,7 +37,9 @@ column_order = ["github", "gitea"]
 primary_labels = ["github"]
 
 # Secondary copies kept level with the primary by `repowatch sync` (fast-forward only,
-# both directions). Their differences are reported as "mirror lag" rather than "push".
+# both directions) and pushed to by `repowatch push`. List as many labels as you have
+# copies, e.g. ["gitea", "backup"]. Their differences are reported as "mirror lag"
+# rather than "push". Remotes with any other label are shown but never written to.
 mirror_labels = ["gitea"]
 
 # Which branches `repowatch sync` keeps level between primary and secondary.

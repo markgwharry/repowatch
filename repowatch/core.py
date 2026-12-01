@@ -103,6 +103,15 @@ class RepoStatus:
     def remote(self, label: str) -> RemoteStatus | None:
         return next((r for r in self.remotes if r.label == label), None)
 
+    def primary(self, cfg: Config) -> RemoteStatus | None:
+        """The remote work normally lands on (the first one with a primary label)."""
+        return next((r for r in self.remotes if r.label.split(":")[0] in cfg.primary_labels), None)
+
+    def secondaries(self, cfg: Config) -> list[RemoteStatus]:
+        """Every remote kept level with the primary (all remotes with a mirror label)."""
+        primary = self.primary(cfg)
+        return [r for r in self.remotes if r.mirror and r is not primary]
+
     def flags(self) -> list[str]:
         if self.error:
             return ["error"]
@@ -202,7 +211,8 @@ def url_owner_repo(url: str) -> tuple[str, str] | None:
     return parts[-2], repo
 
 
-def label_for(remote_name: str, url: str, hosts: dict[str, str]) -> str:
+def host_label(url: str, hosts: dict[str, str]) -> str | None:
+    """The column label for a URL's host, or None if the host isn't recognised."""
     host = url_host(url)
     if host:
         if host in hosts:
@@ -214,7 +224,17 @@ def label_for(remote_name: str, url: str, hosts: dict[str, str]) -> str:
             return "gitea"
         if "github" in host:
             return "github"
-    return remote_name
+    return None
+
+
+def label_for(remote_name: str, url: str, hosts: dict[str, str]) -> str:
+    return host_label(url, hosts) or remote_name
+
+
+def effective_url(path: Path | str, remote_name: str) -> str:
+    """The URL git really fetches from, after any url.<base>.insteadOf rewriting."""
+    cp = git(path, "remote", "get-url", remote_name)
+    return cp.stdout.strip() if cp.returncode == 0 else ""
 
 
 def list_remotes(path: Path | str) -> dict[str, str]:
@@ -289,7 +309,11 @@ def repo_status(
 
         used_labels: set[str] = set()
         for rname, url in remotes.items():
-            label = label_for(rname, url, cfg.hosts)
+            # A URL written with an insteadOf alias (git@work:team/x.git) has a host nobody
+            # mapped; fall back to the host git actually connects to before giving up.
+            label = (host_label(url, cfg.hosts)
+                     or host_label(effective_url(path, rname), cfg.hosts)
+                     or rname)
             if label in used_labels:
                 label = f"{label}:{rname}"
             used_labels.add(label)

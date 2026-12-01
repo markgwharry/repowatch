@@ -60,4 +60,19 @@ def test_tui_end_to_end(world, cfg):
             dt = next(s for s in app.statuses.values() if s.name.endswith("tracker"))
             assert dt.flags() == []
 
+            rows = app._visible()
+            table.move_cursor(row=next(i for i, p in enumerate(rows)
+                                       if app.statuses[p].name == "cli-tool"))
+            await pilot.press("p")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert isinstance(app.screen, SyncScreen) and app.screen.what == "Push"
+            assert "github +2 from local" in app.screen.plan.plain
+            await pilot.press("y")
+            await pilot.pause(0.3)
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            ct = next(s for s in app.statuses.values() if s.name == "cli-tool")
+            assert "push" not in ct.flags()
+
     asyncio.run(run())
